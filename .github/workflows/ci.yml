@@ -1,0 +1,24 @@
+name: CI
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  shellcheck:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check shell syntax
+        run: |
+          for f in bin/* install.sh; do
+            [ -f "$f" ] || continue
+            head -1 "$f" | grep -qE '^#!.*(ba)?sh' || continue
+            bash -n "$f"
+            echo "ok: $f"
+          done
+      - uses: ludeeus/action-shellcheck@master
+        with:
+          severity: error
