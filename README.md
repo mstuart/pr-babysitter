@@ -1,5 +1,14 @@
-# pr-babysitter
+<div align="center">
+  <img src="docs/assets/logo.svg" alt="pr-babysitter — AI-powered PR babysitter — automatically fixes merge conflicts, failing CI, and unresolved review comments using Claude Code" width="720">
+</div>
 
+<p align="center"><strong>AI-powered PR babysitter — automatically fixes merge conflicts, failing CI, and unresolved review comments using Claude Code</strong></p>
+
+<p align="center">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="License: MIT"></a>
+</p>
+
+---
 AI-powered PR babysitter that runs locally on your Mac. Automatically fixes merge conflicts, failing CI, and unresolved review comments using [Claude Code](https://claude.ai/code).
 
 Runs every 5 minutes via macOS launchd. No GitHub Actions minutes burned — uses your own Claude tokens.
