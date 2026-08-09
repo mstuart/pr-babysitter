@@ -7,6 +7,7 @@
 <p align="center">
   <a href="https://github.com/mstuart/pr-babysitter/actions/workflows/ci.yml"><img src="https://github.com/mstuart/pr-babysitter/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="License: MIT"></a>
+  <a href="https://deepwiki.com/mstuart/pr-babysitter"><img src="https://deepwiki.com/badge.svg" alt="Ask DeepWiki"></a>
 </p>
 
 ---
