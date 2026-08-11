@@ -7,6 +7,8 @@
 #
 set -euo pipefail
 
+VERSION="0.1.0"
+
 export PATH="/opt/homebrew/bin:/usr/local/bin:$HOME/.local/bin:$PATH"
 
 # Resolve symlinks so SCRIPT_DIR points to the real location
@@ -21,10 +23,13 @@ SCRIPT_DIR="$(cd "$(dirname "$SOURCE")" && pwd)"
 # --- Config loading -----------------------------------------------------------
 
 load_config() {
+  CONFIG_PATH=""
+
   # 1. Explicit env var
   if [ -n "${BABYSITTER_CONFIG:-}" ] && [ -f "$BABYSITTER_CONFIG" ]; then
+    CONFIG_PATH="$BABYSITTER_CONFIG"
     # shellcheck source=/dev/null
-    source "$BABYSITTER_CONFIG"
+    source "$CONFIG_PATH"
     return 0
   fi
 
@@ -32,8 +37,9 @@ load_config() {
   local dir="$PWD"
   while [ "$dir" != "/" ]; do
     if [ -f "$dir/.babysitterrc" ]; then
+      CONFIG_PATH="$dir/.babysitterrc"
       # shellcheck source=/dev/null
-      source "$dir/.babysitterrc"
+      source "$CONFIG_PATH"
       return 0
     fi
     dir=$(dirname "$dir")
@@ -42,8 +48,9 @@ load_config() {
   # 3. XDG / home config
   local xdg="${XDG_CONFIG_HOME:-$HOME/.config}"
   if [ -f "$xdg/pr-babysitter/config" ]; then
+    CONFIG_PATH="$xdg/pr-babysitter/config"
     # shellcheck source=/dev/null
-    source "$xdg/pr-babysitter/config"
+    source "$CONFIG_PATH"
     return 0
   fi
 
@@ -52,6 +59,10 @@ load_config() {
 
 config_loaded=true
 load_config || config_loaded=false
+
+if [ -n "${BABYSITTER_PATH:-}" ]; then
+  export PATH="$BABYSITTER_PATH:$PATH"
+fi
 
 # --- Defaults -----------------------------------------------------------------
 
@@ -64,6 +75,10 @@ DATA_DIR="${BABYSITTER_DATA_DIR:-$HOME/.local/share/pr-babysitter}"
 LOG_FILE="$DATA_DIR/babysitter.log"
 LOCK_FILE="$DATA_DIR/babysitter.lock"
 BABYSITTER_SCRIPT="${SCRIPT_DIR}/pr-babysitter.sh"
+INSTALL_CMD="${BABYSITTER_INSTALL_CMD:-npm ci --prefer-offline --no-audit --no-fund}"
+VERIFY_CMD="${BABYSITTER_VERIFY_CMD:-npm run verify}"
+TEST_CMD="${BABYSITTER_TEST_CMD:-npm test}"
+LINT_CMD="${BABYSITTER_LINT_CMD:-npm run lint:fix}"
 
 PLIST_LABEL="dev.babysitter.pr-babysitter"
 PLIST_PATH="$HOME/Library/LaunchAgents/$PLIST_LABEL.plist"
@@ -106,9 +121,12 @@ ${BOLD}babysitter${NC} — PR babysitter agent control
 
 ${BOLD}USAGE${NC}
   babysitter <command>
+  babysitter --help
+  babysitter --version
 
 ${BOLD}COMMANDS${NC}
   ${GREEN}init${NC}         Create a .babysitterrc config in the current directory
+  ${GREEN}doctor${NC}       Check config, auth, dependencies, and command safety without starting automation
   ${GREEN}start${NC}        Load and start the launchd agent
   ${RED}stop${NC}         Unload and stop the launchd agent
   ${BLUE}status${NC}       Show agent status and current PR overview
@@ -118,12 +136,17 @@ ${BOLD}COMMANDS${NC}
   ${DIM}logs clear${NC}   Clear the log file
   ${DIM}reset${NC}        Remove all babysitter labels from a PR
   ${DIM}reset-all${NC}    Remove all babysitter labels from all open PRs
+  ${DIM}version${NC}      Print version
 
 ${BOLD}CONFIG${NC}
   Config is loaded from (first match wins):
     1. \$BABYSITTER_CONFIG (env var pointing to a file)
     2. .babysitterrc (walking up from cwd)
     3. ~/.config/pr-babysitter/config
+
+${BOLD}SAFETY${NC}
+  Run ${BOLD}babysitter doctor${NC} before ${BOLD}babysitter start${NC}. Doctor is read-only and does not
+  start launchd, run project commands, push, reset, or edit GitHub labels.
 
 EOF
 }
@@ -145,6 +168,7 @@ cmd_init() {
   cat > "$target" <<CONF
 # PR Babysitter configuration
 # Docs: https://github.com/mstuart/pr-babysitter
+# Security: review SECURITY.md before starting unattended automation.
 
 # Required: GitHub repo in owner/name format
 BABYSITTER_REPO="${detected_repo:-owner/repo}"
@@ -165,19 +189,32 @@ BABYSITTER_AUTHOR="${detected_author:-your-github-username}"
 # BABYSITTER_DATA_DIR=\$HOME/.local/share/pr-babysitter
 
 # --- Project-specific commands ------------------------------------------------
-# Override these if your project doesn't use npm.
+# Override these for your package manager. Keep commands non-interactive and
+# avoid destructive operations such as deploy, seed, reset, clean database, or start servers.
 
-# Install dependencies after checkout
+# npm
 # BABYSITTER_INSTALL_CMD="npm ci --prefer-offline --no-audit --no-fund"
-
-# Type checking / build verification
 # BABYSITTER_VERIFY_CMD="npm run verify"
-
-# Run tests
-# BABYSITTER_TEST_CMD="npm test"
-
-# Lint and auto-fix
+# BABYSITTER_TEST_CMD="npm test -- --runInBand"
 # BABYSITTER_LINT_CMD="npm run lint:fix"
+
+# pnpm
+# BABYSITTER_INSTALL_CMD="pnpm install --frozen-lockfile --ignore-scripts"
+# BABYSITTER_VERIFY_CMD="pnpm verify"
+# BABYSITTER_TEST_CMD="pnpm test -- --runInBand"
+# BABYSITTER_LINT_CMD="pnpm lint:fix"
+
+# Turborepo
+# BABYSITTER_INSTALL_CMD="pnpm install --frozen-lockfile --ignore-scripts"
+# BABYSITTER_VERIFY_CMD="pnpm turbo run typecheck build --filter=...[HEAD^]"
+# BABYSITTER_TEST_CMD="pnpm turbo run test --filter=...[HEAD^]"
+# BABYSITTER_LINT_CMD="pnpm turbo run lint --filter=...[HEAD^]"
+
+# Python
+# BABYSITTER_INSTALL_CMD="python -m pip install -r requirements.txt"
+# BABYSITTER_VERIFY_CMD="python -m compileall ."
+# BABYSITTER_TEST_CMD="python -m pytest"
+# BABYSITTER_LINT_CMD="python -m ruff check --fix ."
 
 # --- Custom prompt ------------------------------------------------------------
 # Point to a file containing a custom Claude prompt template.
@@ -220,15 +257,19 @@ cmd_start() {
 	<string>$DATA_DIR/launchd-stdout.log</string>
 	<key>StandardErrorPath</key>
 	<string>$DATA_DIR/launchd-stderr.log</string>
-	<key>RunAtLoad</key>
-	<true/>
-	<key>EnvironmentVariables</key>
+		<key>RunAtLoad</key>
+		<true/>
+		<key>WorkingDirectory</key>
+		<string>$PWD</string>
+		<key>EnvironmentVariables</key>
 	<dict>
 		<key>PATH</key>
 		<string>/opt/homebrew/bin:/usr/local/bin:$HOME/.local/bin:/usr/bin:/bin</string>
-		<key>HOME</key>
-		<string>$HOME</string>
-	</dict>
+			<key>HOME</key>
+			<string>$HOME</string>
+			<key>BABYSITTER_CONFIG</key>
+			<string>$CONFIG_PATH</string>
+		</dict>
 </dict>
 </plist>
 PLIST
@@ -253,6 +294,97 @@ cmd_run() {
   echo -e "${CYAN}Running babysitter cycle...${NC}"
   "$BABYSITTER_SCRIPT"
   echo -e "${GREEN}Done.${NC}"
+}
+
+doctor_ok() { echo -e "${GREEN}ok${NC}  $*"; }
+doctor_warn() { echo -e "${YELLOW}warn${NC} $*"; }
+doctor_fail() { echo -e "${RED}fail${NC} $*"; DOCTOR_FAILED=1; }
+
+check_command_exists() {
+  local name="$1"
+  if command -v "$name" >/dev/null 2>&1; then
+    doctor_ok "$name found: $(command -v "$name")"
+  else
+    doctor_fail "$name is not on PATH"
+  fi
+}
+
+warn_if_unsafe_command() {
+  local var_name="$1" value="$2"
+  [ -z "$value" ] && return 0
+  case "$value" in
+    *"git push"*|*"git reset"*|*"git clean"*|*"launchctl load"*|*"babysitter start"*|*"npm publish"*|*"pnpm publish"*|*"deploy"*|*"db:reset"*|*"prisma migrate reset"*)
+      doctor_warn "$var_name contains a potentially destructive operation: $value"
+      ;;
+    *)
+      doctor_ok "$var_name configured: $value"
+      ;;
+  esac
+}
+
+cmd_doctor() {
+  DOCTOR_FAILED=0
+  echo -e "${BOLD}PR Babysitter doctor${NC} ${DIM}(read-only)${NC}"
+  echo "Doctor does not start launchd, run project commands, push, reset, or edit GitHub labels."
+  echo ""
+
+  if [ "$config_loaded" = true ]; then
+    doctor_ok "config loaded: $CONFIG_PATH"
+    if [ -n "$CONFIG_PATH" ] && [ -f "$CONFIG_PATH" ]; then
+      perms=$(stat -f '%Lp' "$CONFIG_PATH" 2>/dev/null || stat -c '%a' "$CONFIG_PATH" 2>/dev/null || echo unknown)
+      case "$perms" in
+        unknown) doctor_warn "could not inspect config permissions" ;;
+        *[2367][0-7]|*[0-7][2367]) doctor_warn "config may be group/world writable (mode $perms): $CONFIG_PATH" ;;
+        *) doctor_ok "config permissions look restricted (mode $perms)" ;;
+      esac
+    fi
+  else
+    doctor_fail "no config found. Run 'babysitter init' or set BABYSITTER_CONFIG."
+  fi
+
+  if [ -n "$REPO" ] && [ "$REPO_OWNER" != "$REPO" ] && [ -n "$REPO_NAME" ]; then
+    doctor_ok "repo format: $REPO"
+  else
+    doctor_fail "BABYSITTER_REPO must be owner/name"
+  fi
+  [ -n "$AUTHOR" ] && doctor_ok "author configured: $AUTHOR" || doctor_fail "BABYSITTER_AUTHOR is required"
+
+  check_command_exists git
+  check_command_exists gh
+  check_command_exists jq
+  check_command_exists claude
+  check_command_exists launchctl
+
+  if command -v gh >/dev/null 2>&1; then
+    if gh auth status >/dev/null 2>&1; then
+      doctor_ok "gh auth status succeeded"
+    else
+      doctor_fail "gh auth status failed. Run 'gh auth login'."
+    fi
+    if token=$(gh auth token 2>/dev/null) && [ -n "$token" ]; then
+      doctor_ok "gh auth token is available"
+    else
+      doctor_fail "gh auth token is unavailable"
+    fi
+    if gh api user --jq .login >/dev/null 2>&1; then
+      doctor_ok "GitHub API user check succeeded"
+    else
+      doctor_warn "GitHub API user check failed. Token may be expired or missing scopes."
+    fi
+  fi
+
+  warn_if_unsafe_command BABYSITTER_INSTALL_CMD "$INSTALL_CMD"
+  warn_if_unsafe_command BABYSITTER_VERIFY_CMD "$VERIFY_CMD"
+  warn_if_unsafe_command BABYSITTER_TEST_CMD "$TEST_CMD"
+  warn_if_unsafe_command BABYSITTER_LINT_CMD "$LINT_CMD"
+
+  echo ""
+  if [ "$DOCTOR_FAILED" -eq 0 ]; then
+    echo -e "${GREEN}Doctor completed without blocking failures.${NC}"
+  else
+    echo -e "${RED}Doctor found blocking failures.${NC}"
+  fi
+  return "$DOCTOR_FAILED"
 }
 
 cmd_logs() {
@@ -493,7 +625,10 @@ cmd_dashboard() {
 # --- Route commands -----------------------------------------------------------
 
 case "${1:-}" in
+  -h|--help|help) usage ;;
+  -v|--version|version) echo "babysitter $VERSION" ;;
   init)      cmd_init "${2:-}" ;;
+  doctor)    cmd_doctor ;;
   start)     cmd_start ;;
   stop)      cmd_stop ;;
   status)    cmd_status ;;
