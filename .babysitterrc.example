@@ -1,6 +1,7 @@
 # PR Babysitter configuration
 # Copy this to .babysitterrc in your repo root and edit it.
 # Docs: https://github.com/mstuart/pr-babysitter
+# Security: review SECURITY.md before starting unattended automation.
 
 # Required: GitHub repo in owner/name format
 BABYSITTER_REPO="owner/repo"
@@ -21,19 +22,32 @@ BABYSITTER_AUTHOR="your-github-username"
 # BABYSITTER_DATA_DIR=$HOME/.local/share/pr-babysitter
 
 # --- Project-specific commands ------------------------------------------------
-# Override these if your project doesn't use npm.
+# Override these for your package manager. Keep commands non-interactive and
+# avoid destructive operations such as deploy, seed, reset, clean database, or start servers.
 
-# Install dependencies after checkout
+# npm
 # BABYSITTER_INSTALL_CMD="npm ci --prefer-offline --no-audit --no-fund"
-
-# Type checking / build verification
 # BABYSITTER_VERIFY_CMD="npm run verify"
-
-# Run tests
-# BABYSITTER_TEST_CMD="npm test"
-
-# Lint and auto-fix
+# BABYSITTER_TEST_CMD="npm test -- --runInBand"
 # BABYSITTER_LINT_CMD="npm run lint:fix"
+
+# pnpm
+# BABYSITTER_INSTALL_CMD="pnpm install --frozen-lockfile --ignore-scripts"
+# BABYSITTER_VERIFY_CMD="pnpm verify"
+# BABYSITTER_TEST_CMD="pnpm test -- --runInBand"
+# BABYSITTER_LINT_CMD="pnpm lint:fix"
+
+# Turborepo
+# BABYSITTER_INSTALL_CMD="pnpm install --frozen-lockfile --ignore-scripts"
+# BABYSITTER_VERIFY_CMD="pnpm turbo run typecheck build --filter=...[HEAD^]"
+# BABYSITTER_TEST_CMD="pnpm turbo run test --filter=...[HEAD^]"
+# BABYSITTER_LINT_CMD="pnpm turbo run lint --filter=...[HEAD^]"
+
+# Python
+# BABYSITTER_INSTALL_CMD="python -m pip install -r requirements.txt"
+# BABYSITTER_VERIFY_CMD="python -m compileall ."
+# BABYSITTER_TEST_CMD="python -m pytest"
+# BABYSITTER_LINT_CMD="python -m ruff check --fix ."
 
 # --- Custom prompt ------------------------------------------------------------
 # Point to a file with a custom Claude prompt template.

@@ -33,6 +33,8 @@ Runs every 5 minutes via macOS launchd. No GitHub Actions minutes burned — use
 - [GitHub CLI](https://cli.github.com/) (`gh`) installed and authenticated
 - `jq` installed (`brew install jq`)
 
+Review [SECURITY.md](SECURITY.md) before starting unattended automation. It covers the trust model, required GitHub token permissions, log sensitivity, and revocation steps.
+
 ## Install
 
 ```bash
@@ -43,12 +45,15 @@ cd pr-babysitter
 
 This copies `babysitter` and `pr-babysitter.sh` to `~/.local/bin/`.
 
+Update later with `git pull --ff-only && ./install.sh`. Uninstall with `./install.sh --uninstall` after stopping the agent with `babysitter stop`.
+
 ## Setup
 
 ```bash
 cd /path/to/your/repo
 babysitter init          # creates .babysitterrc
 # edit .babysitterrc with your repo and username
+babysitter doctor        # read-only preflight check
 babysitter start         # starts the launchd agent
 ```
 
@@ -69,10 +74,34 @@ Optional settings:
 BABYSITTER_MAX_ATTEMPTS=10          # Give up after N attempts
 BABYSITTER_MODEL=sonnet             # Claude model
 BABYSITTER_INTERVAL=300             # Seconds between runs
-BABYSITTER_VERIFY_CMD="npm run verify"
-BABYSITTER_TEST_CMD="npm test"
-BABYSITTER_LINT_CMD="npm run lint:fix"
+```
+
+Command examples. Keep these non-interactive and avoid destructive operations such as deploys, seeds, database resets, package publishing, `git push`, `git reset`, or starting long-running services.
+
+```bash
+# npm
 BABYSITTER_INSTALL_CMD="npm ci --prefer-offline --no-audit --no-fund"
+BABYSITTER_VERIFY_CMD="npm run verify"
+BABYSITTER_TEST_CMD="npm test -- --runInBand"
+BABYSITTER_LINT_CMD="npm run lint:fix"
+
+# pnpm
+BABYSITTER_INSTALL_CMD="pnpm install --frozen-lockfile --ignore-scripts"
+BABYSITTER_VERIFY_CMD="pnpm verify"
+BABYSITTER_TEST_CMD="pnpm test -- --runInBand"
+BABYSITTER_LINT_CMD="pnpm lint:fix"
+
+# Turborepo
+BABYSITTER_INSTALL_CMD="pnpm install --frozen-lockfile --ignore-scripts"
+BABYSITTER_VERIFY_CMD="pnpm turbo run typecheck build --filter=...[HEAD^]"
+BABYSITTER_TEST_CMD="pnpm turbo run test --filter=...[HEAD^]"
+BABYSITTER_LINT_CMD="pnpm turbo run lint --filter=...[HEAD^]"
+
+# Python
+BABYSITTER_INSTALL_CMD="python -m pip install -r requirements.txt"
+BABYSITTER_VERIFY_CMD="python -m compileall ."
+BABYSITTER_TEST_CMD="python -m pytest"
+BABYSITTER_LINT_CMD="python -m ruff check --fix ."
 ```
 
 ### Custom prompts
@@ -100,6 +129,8 @@ Config is loaded from the first match:
 2. `.babysitterrc` (walking up from cwd to `/`)
 3. `~/.config/pr-babysitter/config`
 
+When `babysitter start` creates the launchd plist, it records the resolved config path in `BABYSITTER_CONFIG` so unattended runs use the same file checked by the CLI.
+
 ## CLI
 
 ```
@@ -107,6 +138,7 @@ babysitter <command>
 
 COMMANDS
   init         Create a .babysitterrc config in the current directory
+  doctor       Check config, auth, dependencies, and command safety without starting automation
   start        Load and start the launchd agent
   stop         Unload and stop the launchd agent
   status       Show agent status and current PR overview
@@ -116,6 +148,7 @@ COMMANDS
   logs clear   Clear the log file
   reset <pr>   Remove all babysitter labels from a PR
   reset-all    Remove all babysitter labels from all open PRs
+  version      Print version
 ```
 
 ### Dashboard
