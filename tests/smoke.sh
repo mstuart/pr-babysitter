@@ -19,6 +19,10 @@ case "${1:-}" in
     esac
     ;;
   api)
+    if [ "${2:-}" = "graphql" ]; then
+      echo '0'
+      exit 0
+    fi
     if [ "${2:-}" = "user" ]; then
       if [ "${3:-}" = "--jq" ]; then
         echo 'stub-user'
@@ -27,6 +31,16 @@ case "${1:-}" in
       fi
       exit 0
     fi
+    ;;
+  pr)
+    case "${2:-}" in
+      list) printf '%s\n' '[{"number":42,"title":"Handle \"quoted\" input","labels":[]}]'; exit 0 ;;
+      view) echo 'MERGEABLE'; exit 0 ;;
+      checks)
+        printf 'unit tests\tfail\t2s\t\nformat\tpass\t1s\t\n'
+        exit 1
+        ;;
+    esac
     ;;
 esac
 echo "unexpected gh call: $*" >&2
@@ -59,12 +73,6 @@ echo "unexpected launchctl call: $*" >&2
 exit 9
 STUB
 
-cat > "$STUB_DIR/jq" <<'STUB'
-#!/usr/bin/env bash
-set -euo pipefail
-cat >/dev/null
-STUB
-
 chmod +x "$STUB_DIR"/*
 
 WORK="$TMPDIR/work"
@@ -81,6 +89,10 @@ PATH="$STUB_DIR:/usr/bin:/bin" BABYSITTER_PATH="$STUB_DIR" HOME="$TMPDIR/home" "
 PATH="$STUB_DIR:/usr/bin:/bin" BABYSITTER_PATH="$STUB_DIR" HOME="$TMPDIR/home" "$ROOT/bin/babysitter" doctor > "$TMPDIR/doctor.out"
 grep -q 'read-only' "$TMPDIR/doctor.out"
 grep -q 'Doctor completed without blocking failures' "$TMPDIR/doctor.out"
+
+PATH="$STUB_DIR:/usr/bin:/bin" BABYSITTER_PATH="$STUB_DIR" HOME="$TMPDIR/home" "$ROOT/bin/babysitter" status > "$TMPDIR/status.out"
+grep -Fq 'Handle "quoted" input' "$TMPDIR/status.out"
+grep -Fq '1 failing' "$TMPDIR/status.out"
 
 # Doctor should flag command strings that would be unsafe for unattended automation,
 # without executing them.

@@ -526,7 +526,7 @@ cmd_status() {
     ')
 
     mergeable=$(gh pr view "$number" --repo "$REPO" --json mergeable --jq '.mergeable' 2>/dev/null || echo "UNKNOWN")
-    failing=$(gh pr checks "$number" --repo "$REPO" 2>&1 | grep -cE "^.*\tfail" || true)
+    failing=$(gh pr checks "$number" --repo "$REPO" 2>&1 | awk -F '\t' '$2 == "fail" { count++ } END { print count + 0 }' || true)
     unresolved=$(gh api graphql -f query="
       { repository(owner: \"$REPO_OWNER\", name: \"$REPO_NAME\") {
         pullRequest(number: $number) {

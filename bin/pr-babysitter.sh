@@ -166,7 +166,7 @@ echo "$fixable" | jq -c '.[]' | while read -r pr; do
   fi
 
   # Check for failing CI checks
-  failing=$(gh pr checks "$number" --repo "$REPO" 2>&1 | grep -cE "^.*\tfail" || true)
+  failing=$(gh pr checks "$number" --repo "$REPO" 2>&1 | awk -F '\t' '$2 == "fail" { count++ } END { print count + 0 }' || true)
 
   # Check for unresolved review threads
   unresolved=$(gh api graphql -f query="
